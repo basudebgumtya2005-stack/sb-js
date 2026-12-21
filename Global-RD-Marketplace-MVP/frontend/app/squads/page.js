@@ -1,0 +1,18 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {io} from 'socket.io-client';
+import Shell from '../../components/Shell';
+import {API,getToken,api,getUser} from '../../lib/api';
+export default function Squads(){
+ const [squads,setSquads]=useState([]),[user,setUser]=useState(null),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]),[text,setText]=useState(''),[name,setName]=useState(''),[description,setDescription]=useState(''),[socket,setSocket]=useState(null),[error,setError]=useState('');
+ async function load(){try{const d=await api('/squads');setSquads(d.squads)}catch(e){setError(e.message)}}
+ useEffect(()=>{setUser(getUser());load()},[]);
+ useEffect(()=>{if(!selected)return;let s=io(process.env.NEXT_PUBLIC_SOCKET_URL||API,{auth:{token:getToken()}});setSocket(s);api(`/squads/${selected.id}/messages`).then(d=>setMessages(d.messages)).catch(e=>setError(e.message));s.on('connect',()=>s.emit('squad:join',{squadId:selected.id}));s.on('squad:message',m=>setMessages(prev=>[...prev,m]));return()=>{s.disconnect();setSocket(null)}},[selected]);
+ async function create(e){e.preventDefault();try{await api('/squads',{method:'POST',body:JSON.stringify({name,description})});setName('');setDescription('');load()}catch(e){setError(e.message)}}
+ async function join(id){try{await api(`/squads/${id}/join`,{method:'POST'});load()}catch(e){setError(e.message)}}
+ function send(e){e.preventDefault();if(!text.trim()||!socket)return;socket.emit('squad:message',{squadId:selected.id,text});setText('')}
+ return <Shell><h1 className="text-3xl font-black">Research squads</h1><p className="text-slate-500 mt-1">Create a team, join a squad and collaborate in real time.</p>{error&&<p className="text-red-600 mt-3">{error}</p>}
+ <form onSubmit={create} className="bg-white border rounded-2xl p-5 mt-6 grid md:grid-cols-3 gap-3"><input required placeholder="Squad name" value={name} onChange={e=>setName(e.target.value)} className="border rounded-lg p-3"/><input placeholder="Research focus" value={description} onChange={e=>setDescription(e.target.value)} className="border rounded-lg p-3"/><button className="bg-brand text-white rounded-lg p-3">Create squad</button></form>
+ <div className="grid md:grid-cols-2 gap-5 mt-6"><div className="space-y-3">{squads.map(s=><div key={s.id} className="bg-white border rounded-xl p-4"><div className="flex justify-between"><b>{s.name}</b><span className="text-xs text-slate-500">{s.member_count} members</span></div><p className="text-sm text-slate-500 mt-2">{s.description}</p><div className="flex gap-2 mt-3"><button onClick={()=>setSelected(s)} disabled={!s.joined} className="text-sm bg-slate-900 text-white px-3 py-2 rounded-lg disabled:opacity-40">Open chat</button>{!s.joined&&<button onClick={()=>join(s.id)} className="text-sm bg-indigo-50 text-brand px-3 py-2 rounded-lg">Join squad</button>}</div></div>)}</div>
+ <div className="bg-white border rounded-2xl min-h-96 flex flex-col p-4"><h2 className="font-bold">{selected?`${selected.name} chat`:'Select a joined squad'}</h2><div className="flex-1 space-y-3 overflow-y-auto max-h-96 py-4">{messages.map((m,i)=><div key={m._id||i} className="bg-slate-50 rounded-xl p-3"><b className="text-sm">{m.senderName}</b><p className="text-sm">{m.text}</p><span className="text-xs text-slate-400">{new Date(m.createdAt).toLocaleString()}</span></div>)}</div>{selected&&<form onSubmit={send} className="flex gap-2"><input value={text} onChange={e=>setText(e.target.value)} placeholder="Write a message…" className="border rounded-lg p-3 flex-1"/><button className="bg-brand text-white rounded-lg px-4">Send</button></form>}</div></div></Shell>
+}
